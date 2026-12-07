@@ -294,6 +294,12 @@ public partial class App : Application
 
     public void SetShuffle(bool shuffle) => Update(settings with { IsShuffle = shuffle });
 
+    public void DismissError()
+    {
+        LastError = null;
+        Changed?.Invoke();
+    }
+
     public void TogglePause() => Update(settings with { IsPaused = !settings.IsPaused });
     public void ToggleMute() => Update(settings with { IsMuted = !settings.IsMuted });
     public void SetVolume(double volume) => Update(settings with { Volume = volume });

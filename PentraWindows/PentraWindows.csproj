@@ -16,7 +16,8 @@
     <!-- Per-monitor DPI awareness, so every monitor reports its real pixel size. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- WFO0003 asks WinForms apps to set DPI in code; this is a WPF app, where the manifest is the right place. -->
-    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- WPF0001: Application.ThemeMode (the Fluent theme that follows Windows light/dark mode) is still marked experimental. -->
+    <NoWarn>$(NoWarn);WFO0003;WPF0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +25,8 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="pentra.ico" />
+    <!-- The macOS app icon at 256 px, for the settings sidebar. -->
+    <Resource Include="pentra.png" />
   </ItemGroup>
 
   <ItemGroup>

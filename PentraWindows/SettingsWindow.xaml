@@ -2,144 +2,430 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pentra" Icon="pentra.ico"
-        Width="460" SizeToContent="Height" ResizeMode="CanMinimize"
-        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
-        WindowStartupLocation="CenterScreen"
+        SizeToContent="WidthAndHeight" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
         AllowDrop="True" PreviewDragOver="Window_DragOver" PreviewDrop="Window_Drop">
+    <!-- Layout and wording follow the macOS settings window (Pentra/ContentView.swift). Colors come from
+         the WPF Fluent theme, so light and dark follow Windows. -->
     <Window.Resources>
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="14,6" />
-            <Setter Property="Margin" Value="0,0,8,8" />
-            <Setter Property="MinHeight" Value="32" />
+        <BooleanToVisibilityConverter x:Key="Visible" />
+
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource SymbolThemeFontFamily}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style x:Key="Secondary" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Margin" Value="0,0,0,20" />
+        </Style>
+        <Style x:Key="Divider" TargetType="Rectangle">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="0,12" />
+            <Setter Property="Fill" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        </Style>
+
+        <!-- WPF shows a FocusVisualStyle only for keyboard focus, so a mouse click leaves no ring behind. -->
+        <Style x:Key="FocusRing">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-3" CornerRadius="6" BorderThickness="2"
+                                BorderBrush="{DynamicResource FocusStrokeColorOuterBrush}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A button with no chrome: the content is the visual. Keeps a visible keyboard focus ring. -->
+        <Style x:Key="PlainButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- macOS ToggleRow: icon (Tag) and title on the left, a switch on the right. The whole row toggles. -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent" MinHeight="32">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="{TemplateBinding Tag}" FontSize="16"
+                                       Width="20" Margin="0,0,10,0" />
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                            <Border x:Name="Track" Grid.Column="2" Width="40" Height="20" CornerRadius="10"
+                                    BorderThickness="1" VerticalAlignment="Center"
+                                    Background="{DynamicResource ControlAltFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}">
+                                <Ellipse x:Name="Knob" Width="12" Height="12" Margin="4,0" HorizontalAlignment="Left"
+                                         Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- macOS segmented picker: one RadioButton per segment inside a SegmentGroup border. -->
+        <Style x:Key="SegmentGroup" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource ControlAltFillColorSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Chip" MinHeight="28" CornerRadius="4" BorderThickness="1"
+                                Background="Transparent" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
     </Window.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="20">
-        <DockPanel Margin="0,0,0,16">
-            <Image Source="pentra.ico" Width="48" Height="48" Margin="0,0,12,0" />
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Pentra" FontSize="20" FontWeight="Bold" />
-                <TextBlock Text="Live Wallpaper" Foreground="{x:Static SystemColors.GrayTextBrush}" />
-            </StackPanel>
-        </DockPanel>
+    <Grid Width="680" Height="550">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <Border Height="150" Background="#202020" ClipToBounds="True">
-            <Grid>
-                <Image x:Name="Preview" Stretch="UniformToFill" />
-                <TextBlock x:Name="EmptyText" Text="No wallpaper yet. Add videos or images below, or drop them on this window."
-                           Foreground="White" TextWrapping="Wrap" TextAlignment="Center"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" />
-            </Grid>
-        </Border>
-        <TextBlock x:Name="FileName" Margin="0,8,0,12" TextTrimming="CharacterEllipsis" />
-
-        <!-- Temporary playlist controls; the macOS-style thumbnail row replaces them. -->
-        <Label Content="Pla_ylist" Target="{Binding ElementName=PlaylistBox}" Padding="0,0,0,4" />
-        <ListBox x:Name="PlaylistBox" Height="110" Margin="0,0,0,8" HorizontalContentAlignment="Stretch"
-                 SelectionChanged="Playlist_SelectionChanged">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Remove" Padding="8,0" Margin="8,0,0,0" MinHeight="24"
-                                Tag="{Binding File}" Click="Remove_Click"
-                                AutomationProperties.Name="{Binding RemoveLabel}" />
-                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
-
-        <WrapPanel>
-            <Button Content="_Add Wallpapers…" Click="Add_Click" />
-            <Button x:Name="NextButton" Content="_Next Wallpaper" Click="Next_Click" />
-            <Button x:Name="PauseButton" Click="Pause_Click" />
-            <Button x:Name="MuteButton" Click="Mute_Click" />
-        </WrapPanel>
-
-        <DockPanel x:Name="IntervalRow" Margin="0,4,0,8">
-            <Label Content="Change wallpaper _every" Target="{Binding ElementName=IntervalBox}" Padding="0,0,12,0"
-                   VerticalAlignment="Center" />
-            <TextBox x:Name="CustomInterval" DockPanel.Dock="Right" Width="56" Margin="8,0,0,0"
-                     VerticalContentAlignment="Center" AutomationProperties.Name="Custom interval in minutes"
-                     LostFocus="CustomInterval_Commit" KeyDown="CustomInterval_KeyDown" />
-            <ComboBox x:Name="IntervalBox" SelectionChanged="Interval_Changed">
-                <ComboBoxItem Content="Never" />
-                <ComboBoxItem Content="1 min" />
-                <ComboBoxItem Content="5 min" />
-                <ComboBoxItem Content="10 min" />
-                <ComboBoxItem Content="15 min" />
-                <ComboBoxItem Content="30 min" />
-                <ComboBoxItem Content="1 hour" />
-                <ComboBoxItem Content="Custom (minutes)" />
-            </ComboBox>
-        </DockPanel>
-        <CheckBox x:Name="ShuffleCheck" Content="S_huffle playlist" Margin="0,0,0,8" Click="Shuffle_Click" />
-
-        <DockPanel Margin="0,4,0,0">
-            <Label Content="_Volume" Target="{Binding ElementName=VolumeSlider}" Padding="0,0,12,0"
-                   VerticalAlignment="Center" />
-            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
-                    VerticalAlignment="Center" ValueChanged="Volume_Changed" />
-        </DockPanel>
-
-        <!-- Temporary controls for the Direct3D renderer; the macOS-style layout replaces this window. -->
-        <Grid Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <!-- Sidebar -->
+        <Grid Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}">
             <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Label Content="_Brightness" Target="{Binding ElementName=BrightnessSlider}" Padding="0,0,12,0" VerticalAlignment="Center" />
-            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0.1" Maximum="1" SmallChange="0.05" LargeChange="0.1"
-                    VerticalAlignment="Center" Margin="0,6" ValueChanged="Brightness_Changed" />
-            <Label Grid.Row="1" Content="B_lur" Target="{Binding ElementName=BlurSlider}" Padding="0,0,12,0" VerticalAlignment="Center" />
-            <Slider x:Name="BlurSlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="30" SmallChange="1" LargeChange="5"
-                    VerticalAlignment="Center" Margin="0,6" ValueChanged="Blur_Changed" />
-            <Label Grid.Row="2" Content="_Scale mode" Target="{Binding ElementName=ScaleBox}" Padding="0,0,12,0" VerticalAlignment="Center" />
-            <ComboBox x:Name="ScaleBox" Grid.Row="2" Grid.Column="1" Margin="0,6" SelectionChanged="Scale_Changed">
-                <ComboBoxItem Content="Fill" />
-                <ComboBoxItem Content="Fit" />
-                <ComboBoxItem Content="Stretch" />
-            </ComboBox>
-            <Label Grid.Row="3" Content="Playback spee_d" Target="{Binding ElementName=SpeedBox}" Padding="0,0,12,0" VerticalAlignment="Center" />
-            <ComboBox x:Name="SpeedBox" Grid.Row="3" Grid.Column="1" Margin="0,6" SelectionChanged="Speed_Changed">
-                <ComboBoxItem Content="0.5x" />
-                <ComboBoxItem Content="1.0x" />
-                <ComboBoxItem Content="1.5x" />
-                <ComboBoxItem Content="2.0x" />
-            </ComboBox>
+            <StackPanel Grid.Row="1" Margin="25,0">
+                <Image Source="pentra.png" Width="70" Height="70" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Pentra" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,20,0,4" />
+                <TextBlock Text="Live Wallpaper" FontSize="12" Style="{StaticResource Secondary}" HorizontalAlignment="Center" />
+
+                <Button Margin="0,30,0,0" Padding="8" HorizontalAlignment="Stretch" Tag="https://sociabuzz.com/coflyn/tribe"
+                        Click="Link_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xEC32;" FontSize="14" Margin="0,0,8,0"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Support Me" FontSize="12" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
+
+                <TextBlock Text="FIND WALLPAPERS" FontSize="10" FontWeight="SemiBold" Style="{StaticResource Secondary}"
+                           HorizontalAlignment="Center" Margin="0,22,0,5" />
+                <UniformGrid Columns="2">
+                    <Button FontSize="11" Padding="4" Margin="3" HorizontalAlignment="Stretch" Click="Link_Click" Content="Moewalls" Tag="https://moewalls.com/" />
+                    <Button FontSize="11" Padding="4" Margin="3" HorizontalAlignment="Stretch" Click="Link_Click" Content="MotionBGS" Tag="https://motionbgs.com/" />
+                    <Button FontSize="11" Padding="4" Margin="3" HorizontalAlignment="Stretch" Click="Link_Click" Content="Wallhaven" Tag="https://wallhaven.cc/" />
+                    <Button FontSize="11" Padding="4" Margin="3" HorizontalAlignment="Stretch" Click="Link_Click" Content="Unsplash" Tag="https://unsplash.com/" />
+                </UniformGrid>
+            </StackPanel>
+
+            <StackPanel Grid.Row="3" Margin="20,0,20,25">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Style="{StaticResource PlainButton}" Tag="https://github.com/coflyn" Click="Link_Click"
+                            ToolTip="GitHub" AutomationProperties.Name="GitHub" Margin="9,0" Padding="4">
+                        <Viewbox Width="16" Height="16" Margin="4">
+                            <Path Fill="{DynamicResource TextFillColorSecondaryBrush}" Data="F1 M 12 0.297 c -6.63 0 -12 5.373 -12 12 0 5.303 3.438 9.8 8.205 11.385 0.6 0.113 0.82 -0.258 0.82 -0.577 0 -0.285 -0.01 -1.04 -0.015 -2.04 -3.338 0.724 -4.042 -1.61 -4.042 -1.61 C 4.422 18.07 3.633 17.7 3.633 17.7 c -1.087 -0.744 0.084 -0.729 0.084 -0.729 1.205 0.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495 0.998 0.108 -0.776 0.417 -1.305 0.76 -1.605 -2.665 -0.3 -5.466 -1.332 -5.466 -5.93 0 -1.31 0.465 -2.38 1.235 -3.22 -0.135 -0.303 -0.54 -1.523 0.105 -3.176 0 0 1.005 -0.322 3.3 1.23 0.96 -0.267 1.98 -0.399 3 -0.405 1.02 0.006 2.04 0.138 3 0.405 2.28 -1.552 3.285 -1.23 3.285 -1.23 0.645 1.653 0.24 2.873 0.12 3.176 0.765 0.84 1.23 1.91 1.23 3.22 0 4.61 -2.805 5.625 -5.475 5.92 0.42 0.36 0.81 1.096 0.81 2.22 0 1.606 -0.015 2.896 -0.015 3.286 0 0.315 0.21 0.69 0.825 0.57 C 20.565 22.092 24 17.592 24 12.297 c 0 -6.627 -5.373 -12 -12 -12" />
+                        </Viewbox>
+                    </Button>
+                    <Button Style="{StaticResource PlainButton}" Tag="https://instagram.com/_coflyn" Click="Link_Click"
+                            ToolTip="Instagram" AutomationProperties.Name="Instagram" Margin="9,0">
+                        <Viewbox Width="16" Height="16" Margin="4">
+                            <Path Fill="{DynamicResource TextFillColorSecondaryBrush}" Data="F1 M 7.0301 0.084 c -1.2768 0.0602 -2.1487 0.264 -2.911 0.5634 -0.7888 0.3075 -1.4575 0.72 -2.1228 1.3877 -0.6652 0.6677 -1.075 1.3368 -1.3802 2.127 -0.2954 0.7638 -0.4956 1.6365 -0.552 2.914 -0.0564 1.2775 -0.0689 1.6882 -0.0626 4.947 0.0062 3.2586 0.0206 3.6671 0.0825 4.9473 0.061 1.2765 0.264 2.1482 0.5635 2.9107 0.308 0.7889 0.72 1.4573 1.388 2.1228 0.6679 0.6655 1.3365 1.0743 2.1285 1.38 0.7632 0.295 1.6361 0.4961 2.9134 0.552 1.2773 0.056 1.6884 0.069 4.9462 0.0627 3.2578 -0.0062 3.668 -0.0207 4.9478 -0.0814 1.28 -0.0607 2.147 -0.2652 2.9098 -0.5633 0.7889 -0.3086 1.4578 -0.72 2.1228 -1.3881 0.665 -0.6682 1.0745 -1.3378 1.3795 -2.1284 0.2957 -0.7632 0.4966 -1.636 0.552 -2.9124 0.056 -1.2809 0.0692 -1.6898 0.063 -4.948 -0.0063 -3.2583 -0.021 -3.6668 -0.0817 -4.9465 -0.0607 -1.2797 -0.264 -2.1487 -0.5633 -2.9117 -0.3084 -0.7889 -0.72 -1.4568 -1.3876 -2.1228 C 21.2982 1.33 20.628 0.9208 19.8378 0.6165 19.074 0.321 18.2017 0.1197 16.9244 0.0645 15.6471 0.0093 15.236 -0.005 11.977 0.0014 8.718 0.0076 8.31 0.0215 7.0301 0.0839 m 0.1402 21.6932 c -1.17 -0.0509 -1.8053 -0.2453 -2.2287 -0.408 -0.5606 -0.216 -0.96 -0.4771 -1.3819 -0.895 -0.422 -0.4178 -0.6811 -0.8186 -0.9 -1.378 -0.1644 -0.4234 -0.3624 -1.058 -0.4171 -2.228 -0.0595 -1.2645 -0.072 -1.6442 -0.079 -4.848 -0.007 -3.2037 0.0053 -3.583 0.0607 -4.848 0.05 -1.169 0.2456 -1.805 0.408 -2.2282 0.216 -0.5613 0.4762 -0.96 0.895 -1.3816 0.4188 -0.4217 0.8184 -0.6814 1.3783 -0.9003 0.423 -0.1651 1.0575 -0.3614 2.227 -0.4171 1.2655 -0.06 1.6447 -0.072 4.848 -0.079 3.2033 -0.007 3.5835 0.005 4.8495 0.0608 1.169 0.0508 1.8053 0.2445 2.228 0.408 0.5608 0.216 0.96 0.4754 1.3816 0.895 0.4217 0.4194 0.6816 0.8176 0.9005 1.3787 0.1653 0.4217 0.3617 1.056 0.4169 2.2263 0.0602 1.2655 0.0739 1.645 0.0796 4.848 0.0058 3.203 -0.0055 3.5834 -0.061 4.848 -0.051 1.17 -0.245 1.8055 -0.408 2.2294 -0.216 0.5604 -0.4763 0.96 -0.8954 1.3814 -0.419 0.4215 -0.8181 0.6811 -1.3783 0.9 -0.4224 0.1649 -1.0577 0.3617 -2.2262 0.4174 -1.2656 0.0595 -1.6448 0.072 -4.8493 0.079 -3.2045 0.007 -3.5825 -0.006 -4.848 -0.0608 M 16.953 5.5864 A 1.44 1.44 0 1 0 18.39 4.144 a 1.44 1.44 0 0 0 -1.437 1.4424 M 5.8385 12.012 c 0.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026 -0.0065 6.157 -2.7701 6.1506 -6.1733 -0.0065 -3.4032 -2.771 -6.1565 -6.174 -6.1498 -3.403 0.0067 -6.156 2.771 -6.1496 6.1738 M 8 12.0077 a 4 4 0 1 1 4.008 3.9921 A 3.9996 3.9996 0 0 1 8 12.0077" />
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                    <Ellipse x:Name="EngineDot" Width="6" Height="6" Margin="0,0,5,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="EngineText" FontSize="11" FontWeight="Medium" Style="{StaticResource Secondary}" />
+                </StackPanel>
+                <TextBlock x:Name="EngineReason" FontSize="11" Style="{StaticResource Secondary}" TextWrapping="Wrap"
+                           TextAlignment="Center" Margin="0,2,0,0" />
+                <TextBlock x:Name="VersionText" FontSize="11" Style="{StaticResource Secondary}" HorizontalAlignment="Center"
+                           Margin="0,6,0,0" />
+            </StackPanel>
         </Grid>
 
-        <!-- Temporary behavior controls; the macOS-style Behavior card replaces them. -->
-        <DockPanel Margin="0,12,0,0">
-            <Label Content="Pause on ba_ttery" Target="{Binding ElementName=BatteryBox}" Padding="0,0,12,0"
-                   VerticalAlignment="Center" />
-            <TextBox x:Name="CustomBattery" DockPanel.Dock="Right" Width="56" Margin="8,0,0,0"
-                     VerticalContentAlignment="Center" AutomationProperties.Name="Custom battery level in percent"
-                     LostFocus="CustomBattery_Commit" KeyDown="CustomBattery_KeyDown" />
-            <ComboBox x:Name="BatteryBox" SelectionChanged="Battery_Changed">
-                <ComboBoxItem Content="Never" />
-                <ComboBoxItem Content="Below 20%" />
-                <ComboBoxItem Content="Below 50%" />
-                <ComboBoxItem Content="Custom (below %)" />
-            </ComboBox>
-        </DockPanel>
-        <CheckBox x:Name="PowerSavingCheck" Content="Smart p_ower saving (lower video resolution on battery)"
-                  Margin="0,12,0,0" Click="PowerSaving_Click" />
-        <CheckBox x:Name="KeepAwakeCheck" Content="_Keep display awake while a video plays" Margin="0,8,0,0"
-                  Click="KeepAwake_Click" />
-        <CheckBox x:Name="StartupCheck" Content="Start with _Windows" Margin="0,8,0,0" Click="Startup_Click" />
+        <Rectangle Grid.Column="1" Width="1" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
 
-        <TextBlock x:Name="StatusText" Margin="0,12,0,0" Foreground="{x:Static SystemColors.GrayTextBrush}"
-                   TextWrapping="Wrap" Visibility="Collapsed" />
-        <TextBlock x:Name="ErrorText" Margin="0,12,0,0" Foreground="#B00020" TextWrapping="Wrap"
-                   Visibility="Collapsed" />
-    </StackPanel>
-    </ScrollViewer>
+        <ScrollViewer x:Name="MainScroller" Grid.Column="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="25">
+                <!-- Errors from playback, files and settings. -->
+                <Border x:Name="ErrorBanner" Style="{StaticResource Card}" Visibility="Collapsed"
+                        Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Glyph}" Text="&#xE783;" FontSize="16"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" Margin="0,0,10,0" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PlainButton}" Click="DismissError_Click"
+                                AutomationProperties.Name="Dismiss error" ToolTip="Dismiss" Margin="10,0,0,0"
+                                VerticalAlignment="Top">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="12" Margin="4" />
+                        </Button>
+                        <TextBlock x:Name="ErrorText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
+                <TextBlock Text="WALLPAPER SOURCE" Style="{StaticResource CardTitle}" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <ScrollViewer x:Name="ThumbnailScroller" HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="Thumbnails_MouseWheel">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <ItemsControl x:Name="Thumbnails" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Width="126" Height="86" Margin="0,0,6,0">
+                                                <Button Style="{StaticResource PlainButton}" Margin="0,6,6,0" Tag="{Binding File}"
+                                                        Click="Select_Click" ToolTip="{Binding Label}"
+                                                        AutomationProperties.Name="{Binding Label}">
+                                                    <Grid Width="120" Height="80">
+                                                        <Border CornerRadius="8" Background="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                        <Border CornerRadius="8">
+                                                            <Border.Background>
+                                                                <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                            </Border.Background>
+                                                        </Border>
+                                                        <ProgressBar IsIndeterminate="True" Width="48" VerticalAlignment="Center"
+                                                                     Visibility="{Binding IsLoading, Converter={StaticResource Visible}}" />
+                                                        <StackPanel VerticalAlignment="Center" Margin="8"
+                                                                    Visibility="{Binding ShowPlaceholder, Converter={StaticResource Visible}}">
+                                                            <TextBlock Style="{StaticResource Glyph}" Text="{Binding PlaceholderGlyph}"
+                                                                       FontSize="20" HorizontalAlignment="Center" />
+                                                            <TextBlock Text="{Binding Name}" FontSize="11" Style="{StaticResource Secondary}"
+                                                                       TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
+                                                                       Margin="0,4,0,0" />
+                                                        </StackPanel>
+                                                        <Border CornerRadius="8" BorderThickness="1"
+                                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" />
+                                                        <Border CornerRadius="8" BorderThickness="3"
+                                                                BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                                                Visibility="{Binding IsActive, Converter={StaticResource Visible}}" />
+                                                        <Grid Width="18" Height="18" Margin="5" HorizontalAlignment="Left"
+                                                              VerticalAlignment="Top"
+                                                              Visibility="{Binding IsActive, Converter={StaticResource Visible}}">
+                                                            <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="10"
+                                                                       HorizontalAlignment="Center"
+                                                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                                        </Grid>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Style="{StaticResource PlainButton}" Width="20" Height="20"
+                                                        HorizontalAlignment="Right" VerticalAlignment="Top" Tag="{Binding File}"
+                                                        Click="Remove_Click" ToolTip="{Binding RemoveLabel}"
+                                                        AutomationProperties.Name="{Binding RemoveLabel}">
+                                                    <Grid>
+                                                        <Ellipse Fill="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="8"
+                                                                   HorizontalAlignment="Center"
+                                                                   Foreground="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
+                                                    </Grid>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Button Style="{StaticResource PlainButton}" Margin="0,6,6,0" VerticalAlignment="Top"
+                                        Click="Add_Click" ToolTip="Add wallpapers" AutomationProperties.Name="Add wallpapers">
+                                    <Grid Width="120" Height="80">
+                                        <Rectangle RadiusX="8" RadiusY="8" StrokeThickness="2" StrokeDashArray="2.5 2.5"
+                                                   Stroke="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="20"
+                                                   HorizontalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                                <TextBlock x:Name="EmptyPlaylistText" Width="200" Margin="8,6,0,0" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" FontSize="12" Style="{StaticResource Secondary}"
+                                           Text="Add videos, GIFs or images, or drop files on this window." />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel x:Name="IntervalSection">
+                            <Rectangle Style="{StaticResource Divider}" />
+                            <DockPanel>
+                                <TextBlock x:Name="IntervalLabel" Text="Change Wallpaper Every:" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <ComboBox x:Name="IntervalBox" Width="120" SelectionChanged="Interval_Changed"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=IntervalLabel}">
+                                        <ComboBoxItem Content="Never" />
+                                        <ComboBoxItem Content="1 min" />
+                                        <ComboBoxItem Content="5 min" />
+                                        <ComboBoxItem Content="10 min" />
+                                        <ComboBoxItem Content="15 min" />
+                                        <ComboBoxItem Content="30 min" />
+                                        <ComboBoxItem Content="1 hour" />
+                                        <ComboBoxItem Content="Custom" />
+                                    </ComboBox>
+                                    <TextBox x:Name="CustomInterval" Width="60" Margin="8,0,0,0" TextAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             AutomationProperties.Name="Custom interval in minutes" ToolTip="Minutes"
+                                             LostFocus="CustomInterval_Commit" KeyDown="CustomInterval_KeyDown" />
+                                </StackPanel>
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="DISPLAY &amp; AUDIO" Style="{StaticResource CardTitle}" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Wallpaper Brightness" FontSize="13" Margin="0,0,0,8" />
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xEC8A;" FontSize="14" />
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Glyph}" Text="&#xE706;" FontSize="16" />
+                            <Slider x:Name="BrightnessSlider" Minimum="0.1" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                                    Margin="10,0" VerticalAlignment="Center" ValueChanged="Brightness_Changed"
+                                    AutomationProperties.Name="Wallpaper Brightness" />
+                        </DockPanel>
+                        <Rectangle Style="{StaticResource Divider}" />
+
+                        <TextBlock Text="Cinematic Blur" FontSize="13" Margin="0,0,0,8" />
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xEB42;" FontSize="12" />
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Glyph}" Text="&#xEB42;" FontSize="16" />
+                            <Slider x:Name="BlurSlider" Minimum="0" Maximum="30" SmallChange="1" LargeChange="5"
+                                    Margin="10,0" VerticalAlignment="Center" ValueChanged="Blur_Changed"
+                                    AutomationProperties.Name="Cinematic Blur" />
+                        </DockPanel>
+                        <Rectangle Style="{StaticResource Divider}" />
+
+                        <TextBlock x:Name="ScaleLabel" Text="Scale Mode" FontSize="13" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource SegmentGroup}">
+                            <UniformGrid x:Name="ScaleGroup" Rows="1" AutomationProperties.LabeledBy="{Binding ElementName=ScaleLabel}">
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Scale" Content="Fill" Click="Scale_Click" />
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Scale" Content="Fit" Click="Scale_Click" />
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Scale" Content="Stretch" Click="Scale_Click" />
+                            </UniformGrid>
+                        </Border>
+                        <Rectangle Style="{StaticResource Divider}" />
+
+                        <CheckBox x:Name="MuteSwitch" Style="{StaticResource Switch}" Tag="&#xE74F;" Content="Mute Audio"
+                                  Click="Mute_Click" />
+                        <DockPanel x:Name="VolumeRow" Margin="0,8,0,2">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE993;" FontSize="14" />
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Glyph}" Text="&#xE995;" FontSize="16" />
+                            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                                    Margin="10,0" VerticalAlignment="Center" ValueChanged="Volume_Changed"
+                                    AutomationProperties.Name="Volume" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="BEHAVIOR" Style="{StaticResource CardTitle}" />
+                <Border Style="{StaticResource Card}" Margin="0">
+                    <StackPanel>
+                        <TextBlock x:Name="SpeedLabel" Text="Playback Speed" FontSize="13" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource SegmentGroup}">
+                            <UniformGrid x:Name="SpeedGroup" Rows="1" AutomationProperties.LabeledBy="{Binding ElementName=SpeedLabel}">
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Speed" Content="0.5x" Click="Speed_Click" />
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Speed" Content="1.0x" Click="Speed_Click" />
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Speed" Content="1.5x" Click="Speed_Click" />
+                                <RadioButton Style="{StaticResource Segment}" GroupName="Speed" Content="2.0x" Click="Speed_Click" />
+                            </UniformGrid>
+                        </Border>
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <CheckBox x:Name="ShuffleSwitch" Style="{StaticResource Switch}" Tag="&#xE8B1;" Content="Shuffle Playlist"
+                                  Click="Shuffle_Click" />
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <CheckBox x:Name="PauseSwitch" Style="{StaticResource Switch}" Tag="&#xE769;" Content="Pause Wallpaper"
+                                  Click="Pause_Click" />
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE855;" FontSize="16" Width="20" Margin="0,0,10,0" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <ComboBox x:Name="BatteryBox" Width="110" SelectionChanged="Battery_Changed"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=BatteryLabel}">
+                                    <ComboBoxItem Content="Never" />
+                                    <ComboBoxItem Content="&lt; 20%" />
+                                    <ComboBoxItem Content="&lt; 50%" />
+                                    <ComboBoxItem Content="Custom" />
+                                </ComboBox>
+                                <StackPanel x:Name="CustomBatteryPanel" Orientation="Horizontal">
+                                    <TextBlock Text="&lt;" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                    <TextBox x:Name="CustomBattery" Width="50" TextAlignment="Center" VerticalContentAlignment="Center"
+                                             AutomationProperties.Name="Custom battery level in percent" ToolTip="Percent"
+                                             LostFocus="CustomBattery_Commit" KeyDown="CustomBattery_KeyDown" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock x:Name="BatteryLabel" Text="Pause on Battery" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <CheckBox x:Name="PowerSavingSwitch" Style="{StaticResource Switch}" Tag="&#xE8BE;" Content="Smart Power Saving"
+                                  Click="PowerSaving_Click"
+                                  ToolTip="On battery, play videos at 720p, or 480p in Battery Saver or at 20% battery or less." />
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <CheckBox x:Name="KeepAwakeSwitch" Style="{StaticResource Switch}" Tag="&#xE7F4;" Content="Keep Display Awake"
+                                  Click="KeepAwake_Click" />
+                        <Rectangle Style="{StaticResource Divider}" />
+                        <CheckBox x:Name="StartupSwitch" Style="{StaticResource Switch}" Tag="&#xE7E8;" Content="Start with Windows"
+                                  Click="Startup_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </Window>
