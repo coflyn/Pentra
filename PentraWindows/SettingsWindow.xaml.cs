@@ -11,7 +11,8 @@ public partial class SettingsWindow : Window
 {
     readonly App app;
     string? previewPath;
-    bool refreshing;
+    // True until the first Refresh: sliders fire ValueChanged while InitializeComponent builds them.
+    bool refreshing = true;
 
     public SettingsWindow(App app)
     {
@@ -42,6 +43,10 @@ public partial class SettingsWindow : Window
         VolumeSlider.Value = settings.Volume;
         VolumeSlider.IsEnabled = app.HasVideo && !settings.IsMuted;
         StartupCheck.IsChecked = app.StartsWithWindows;
+        BrightnessSlider.Value = settings.Brightness;
+        BlurSlider.Value = settings.Blur;
+        ScaleBox.SelectedIndex = settings.ScaleMode;
+        SpeedBox.SelectedIndex = Array.IndexOf(Speeds, settings.Speed) is var i and >= 0 ? i : 1;
 
         ErrorText.Text = app.LastError;
         ErrorText.Visibility = app.LastError == null ? Visibility.Collapsed : Visibility.Visible;
@@ -56,6 +61,28 @@ public partial class SettingsWindow : Window
     void Volume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!refreshing) app.SetVolume(e.NewValue);
+    }
+
+    static readonly double[] Speeds = [0.5, 1, 1.5, 2];
+
+    void Brightness_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!refreshing) app.SetBrightness(e.NewValue);
+    }
+
+    void Blur_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!refreshing) app.SetBlur(e.NewValue);
+    }
+
+    void Scale_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!refreshing && ScaleBox.SelectedIndex >= 0) app.SetScaleMode(ScaleBox.SelectedIndex);
+    }
+
+    void Speed_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!refreshing && SpeedBox.SelectedIndex >= 0) app.SetSpeed(Speeds[SpeedBox.SelectedIndex]);
     }
 
     // Explorer's own thumbnail, so videos get a preview frame without decoding them here.

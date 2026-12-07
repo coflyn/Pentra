@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
@@ -8,7 +9,10 @@ namespace Pentra;
 public partial class App : Application
 {
     Settings settings = Settings.Load();
-    WallpaperForm? wallpaper;
+    Renderer? renderer;
+    readonly List<WallpaperForm> monitors = [];
+    readonly DispatcherTimer displayChange = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    bool exiting;
     SettingsWindow? settingsWindow;
     Forms.NotifyIcon? tray;
     bool trayHintShown;
@@ -19,10 +23,26 @@ public partial class App : Application
 
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+    public static readonly string ErrorLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pentra", "error.log");
+
+    public static void LogError(Exception? error)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ErrorLogPath)!);
+            File.AppendAllText(ErrorLogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {error}\n\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Logging must never be the thing that crashes the app.
+        }
+    }
+
     // Raised after the settings, the wallpaper or the last error change.
     public event Action? Changed;
     public Settings CurrentSettings => settings;
-    public bool HasVideo => wallpaper?.HasVideo == true;
+    public bool HasVideo => settings.WallpaperPath is { } path && Settings.IsVideo(path);
     public string? LastError { get; private set; }
 
     public bool StartsWithWindows
@@ -38,6 +58,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Report unexpected errors instead of closing; the log keeps the details for a bug report.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            LogError(args.Exception);
+            Notify($"Unexpected error: {args.Exception.Message}. Details are in {ErrorLogPath}.");
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => LogError(args.ExceptionObject as Exception);
         var quit = e.Args.Contains("--quit");
 
         // Two running copies would stack two wallpapers. A second launch asks the first copy to show its window.
@@ -81,6 +109,16 @@ public partial class App : Application
         };
         tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) ShowSettings(); };
 
+        // Monitors added, removed or resized: rebuild the wallpaper windows once the changes settle.
+        displayChange.Tick += (_, _) =>
+        {
+            displayChange.Stop();
+            if (monitors.Count == 0) return;
+            CloseMonitors();
+            OpenMonitors();
+        };
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
         var atLogin = e.Args.Contains("--background");
         if (settings.WallpaperPath is { } path)
         {
@@ -98,12 +136,21 @@ public partial class App : Application
         ShowWallpaper(path);
     }
 
+    void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
+    {
+        displayChange.Stop();
+        displayChange.Start();
+    });
+
     protected override void OnExit(ExitEventArgs e)
     {
+        exiting = true;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         tray?.Dispose();
-        if (wallpaper != null)
+        renderer?.Dispose();
+        if (monitors.Count > 0)
         {
-            wallpaper.Dispose();
+            foreach (var window in monitors) window.Dispose();
             Desktop.Restore();
         }
         base.OnExit(e);
@@ -149,9 +196,13 @@ public partial class App : Application
         if (dialog.ShowDialog(settingsWindow) == true) ShowWallpaper(dialog.FileName);
     }
 
-    public void TogglePause() => UpdatePlayback(settings with { IsPaused = !settings.IsPaused });
-    public void ToggleMute() => UpdatePlayback(settings with { IsMuted = !settings.IsMuted });
-    public void SetVolume(double volume) => UpdatePlayback(settings with { Volume = volume });
+    public void TogglePause() => Update(settings with { IsPaused = !settings.IsPaused });
+    public void ToggleMute() => Update(settings with { IsMuted = !settings.IsMuted });
+    public void SetVolume(double volume) => Update(settings with { Volume = volume });
+    public void SetScaleMode(int mode) => Update(settings with { ScaleMode = mode });
+    public void SetBlur(double blur) => Update(settings with { Blur = blur });
+    public void SetBrightness(double brightness) => Update(settings with { Brightness = brightness });
+    public void SetSpeed(double speed) => Update(settings with { Speed = speed });
 
     public void SetStartsWithWindows(bool enabled)
     {
@@ -176,43 +227,74 @@ public partial class App : Application
             Notify($"Wallpaper file not found: {path}. Choose another one.");
             return;
         }
-
-        // A fresh window per wallpaper: once a video has drawn into a window, Windows can keep showing
-        // its last frame over anything painted there later. The old window closes only after the new one loads.
-        var window = new WallpaperForm();
-        window.PlaybackFailed += message =>
-            Notify($"Could not play {Path.GetFileName(settings.WallpaperPath)}: {message}");
-        // listen for the TaskbarCreated message to re-attach automatically.
-        window.HandleDestroyed += (_, _) => { if (wallpaper == window) wallpaper = null; };
-        window.Show(); // still off-screen: the file loads before the window moves onto the desktop
-        try
-        {
-            window.Open(path);
-        }
-        catch (Exception e) // any decoder error from a user file is reported, not fatal
-        {
-            window.Dispose();
-            Notify($"Could not open {Path.GetFileName(path)}: {e.Message}");
-            return;
-        }
-
-        if (Desktop.Attach(window.Handle) is { } error)
-        {
-            window.Dispose();
-            Notify($"Could not attach to the desktop: {error}.");
-            return;
-        }
-
-        wallpaper?.Dispose();
-        wallpaper = window;
+        if (!OpenMonitors()) return;
         LastError = null;
-        UpdatePlayback(settings with { WallpaperPath = path });
+        renderer!.Show(path);
+        Update(settings with { WallpaperPath = path });
     }
 
-    void UpdatePlayback(Settings updated)
+    // One wallpaper window per monitor, all drawn by one renderer. Returns false if the desktop is unavailable.
+    bool OpenMonitors()
+    {
+        if (monitors.Count > 0) return true;
+        if (renderer == null)
+        {
+            renderer = new Renderer();
+            renderer.Failed += message => Dispatcher.InvokeAsync(() => Notify(message));
+            renderer.DeviceLost += () => Dispatcher.InvokeAsync(RestartRenderer);
+            renderer.Apply(settings);
+        }
+        foreach (var screen in Forms.Screen.AllScreens)
+        {
+            var window = new WallpaperForm(screen.Bounds.Size);
+            window.Painted += () => renderer?.Invalidate();
+            window.HandleDestroyed += (_, _) => OnMonitorWindowLost(window);
+            window.Show();
+            if (Desktop.Attach(window.Handle, screen.Bounds) is { } error)
+            {
+                window.Dispose();
+                CloseMonitors();
+                Notify($"Could not attach to the desktop: {error}.");
+                return false;
+            }
+            monitors.Add(window);
+        }
+        renderer.SetSurfaces(monitors.Select(w => (w.Handle, w.ClientSize.Width, w.ClientSize.Height)).ToList());
+        return true;
+    }
+
+    void CloseMonitors()
+    {
+        var windows = monitors.ToList();
+        monitors.Clear(); // first, so the HandleDestroyed handlers below ignore these windows
+        renderer?.SetSurfaces([]);
+        foreach (var window in windows) window.Dispose();
+    }
+
+    // Explorer restarted and destroyed the windows with its WorkerW: attach new ones once the desktop is back.
+    async void OnMonitorWindowLost(WallpaperForm window)
+    {
+        if (exiting || !monitors.Contains(window)) return;
+        CloseMonitors();
+        for (var attempt = 0; attempt < 30 && !Desktop.IsReady; attempt++)
+            await Task.Delay(2000);
+        if (!exiting && settings.WallpaperPath != null) OpenMonitors();
+    }
+
+    // The GPU was reset, for example by a driver update: start again with a new Direct3D device.
+    void RestartRenderer()
+    {
+        var old = renderer;
+        renderer = null;
+        old?.Dispose();
+        CloseMonitors();
+        if (settings.WallpaperPath is { } path) ShowWallpaper(path);
+    }
+
+    void Update(Settings updated)
     {
         settings = updated;
-        wallpaper?.SetPlayback(settings.IsPaused, settings.IsMuted, settings.Volume);
+        renderer?.Apply(settings);
         try
         {
             settings.Save();

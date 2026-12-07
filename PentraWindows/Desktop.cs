@@ -5,18 +5,17 @@ namespace Pentra;
 // Places a window between the desktop background and the desktop icons.
 static class Desktop
 {
-    // Returns null on success, or a short description of the step that failed.
-    public static string? Attach(IntPtr hwnd)
+    // Places hwnd over one monitor (bounds in screen pixels). Returns null on success, or the step that failed.
+    public static string? Attach(IntPtr hwnd, System.Drawing.Rectangle bounds)
     {
         var workerW = FindWorkerW(out var error);
         if (workerW == IntPtr.Zero) return error;
 
         SetParent(hwnd, workerW);
-        // WorkerW starts at the top-left of the virtual screen, so offset by it to reach the primary monitor.
+        // WorkerW starts at the top-left of the virtual screen, so positions inside it are offset by that corner.
         SetWindowPos(hwnd, IntPtr.Zero,
-            -GetSystemMetrics(SM_XVIRTUALSCREEN), -GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            bounds.X - GetSystemMetrics(SM_XVIRTUALSCREEN), bounds.Y - GetSystemMetrics(SM_YVIRTUALSCREEN),
+            bounds.Width, bounds.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         return null;
     }
 
@@ -71,7 +70,7 @@ static class Desktop
     }
 
     const int SMTO_NORMAL = 0;
-    const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXSCREEN = 0, SM_CYSCREEN = 1;
+    const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77;
     const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
     const uint SPI_GETDESKWALLPAPER = 0x0073, SPI_SETDESKWALLPAPER = 0x0014;
     const int MAX_PATH = 260;

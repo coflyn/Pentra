@@ -44,6 +44,39 @@
                     VerticalAlignment="Center" ValueChanged="Volume_Changed" />
         </DockPanel>
 
+        <!-- Temporary controls for the Direct3D renderer; the macOS-style layout replaces this window. -->
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Label Content="_Brightness" Target="{Binding ElementName=BrightnessSlider}" Padding="0,0,12,0" VerticalAlignment="Center" />
+            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0.1" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                    VerticalAlignment="Center" Margin="0,6" ValueChanged="Brightness_Changed" />
+            <Label Grid.Row="1" Content="B_lur" Target="{Binding ElementName=BlurSlider}" Padding="0,0,12,0" VerticalAlignment="Center" />
+            <Slider x:Name="BlurSlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="30" SmallChange="1" LargeChange="5"
+                    VerticalAlignment="Center" Margin="0,6" ValueChanged="Blur_Changed" />
+            <Label Grid.Row="2" Content="_Scale mode" Target="{Binding ElementName=ScaleBox}" Padding="0,0,12,0" VerticalAlignment="Center" />
+            <ComboBox x:Name="ScaleBox" Grid.Row="2" Grid.Column="1" Margin="0,6" SelectionChanged="Scale_Changed">
+                <ComboBoxItem Content="Fill" />
+                <ComboBoxItem Content="Fit" />
+                <ComboBoxItem Content="Stretch" />
+            </ComboBox>
+            <Label Grid.Row="3" Content="Playback spee_d" Target="{Binding ElementName=SpeedBox}" Padding="0,0,12,0" VerticalAlignment="Center" />
+            <ComboBox x:Name="SpeedBox" Grid.Row="3" Grid.Column="1" Margin="0,6" SelectionChanged="Speed_Changed">
+                <ComboBoxItem Content="0.5x" />
+                <ComboBoxItem Content="1.0x" />
+                <ComboBoxItem Content="1.5x" />
+                <ComboBoxItem Content="2.0x" />
+            </ComboBox>
+        </Grid>
+
         <CheckBox x:Name="StartupCheck" Content="Start with _Windows" Margin="0,12,0,0" Click="Startup_Click" />
 
         <TextBlock x:Name="ErrorText" Margin="0,12,0,0" Foreground="#B00020" TextWrapping="Wrap"
