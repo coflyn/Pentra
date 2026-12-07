@@ -13,6 +13,12 @@ public partial class App : Application
     readonly List<WallpaperForm> monitors = [];
     readonly DispatcherTimer displayChange = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly DispatcherTimer playlistTimer = new();
+    // Checks the battery and whether windows cover the desktop.
+    readonly DispatcherTimer playbackCheck = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    SessionWatcher? session;
+    DateTime? coveredSince;
+    Settings? applied;
+    bool keepingAwake;
     bool exiting;
     SettingsWindow? settingsWindow;
     Forms.NotifyIcon? tray;
@@ -49,6 +55,10 @@ public partial class App : Application
     List<string> Playable() => Playlist.Where(File.Exists).ToList();
     public bool CanAdvance => Playable().Count > 1;
     public string? LastError { get; private set; }
+    // Why playback is paused without the user asking, or null.
+    public string? AutoPauseReason { get; private set; }
+    // The Smart Power Saving limit in effect, or 0.
+    public int VideoHeightLimit { get; private set; }
 
     public bool StartsWithWindows
     {
@@ -125,6 +135,9 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         playlistTimer.Tick += (_, _) => NextWallpaper();
         RestartPlaylistTimer();
+        session = new SessionWatcher(EvaluatePlayback);
+        playbackCheck.Tick += (_, _) => EvaluatePlayback();
+        playbackCheck.Start();
 
         var atLogin = e.Args.Contains("--background");
         var playable = Playable();
@@ -155,6 +168,8 @@ public partial class App : Application
     {
         exiting = true;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        playbackCheck.Stop();
+        session?.Dispose();
         tray?.Dispose();
         renderer?.Dispose();
         if (monitors.Count > 0)
@@ -286,6 +301,10 @@ public partial class App : Application
     public void SetBlur(double blur) => Update(settings with { Blur = blur });
     public void SetBrightness(double brightness) => Update(settings with { Brightness = brightness });
     public void SetSpeed(double speed) => Update(settings with { Speed = speed });
+    public void SetPauseBatteryThreshold(int percent) =>
+        Update(settings with { PauseBatteryThreshold = Math.Clamp(percent, 0, 100) });
+    public void SetSmartPowerSaving(bool enabled) => Update(settings with { SmartPowerSaving = enabled });
+    public void SetKeepAwake(bool enabled) => Update(settings with { KeepAwake = enabled });
 
     public void SetStartsWithWindows(bool enabled)
     {
@@ -325,7 +344,8 @@ public partial class App : Application
             renderer = new Renderer();
             renderer.Failed += message => Dispatcher.InvokeAsync(() => Notify(message));
             renderer.DeviceLost += () => Dispatcher.InvokeAsync(RestartRenderer);
-            renderer.Apply(settings);
+            applied = null; // a new renderer has no settings yet
+            EvaluatePlayback();
         }
         foreach (var screen in Forms.Screen.AllScreens)
         {
@@ -379,7 +399,7 @@ public partial class App : Application
         var playlistChanged = updated.Playlist != settings.Playlist || updated.PlaylistInterval != settings.PlaylistInterval;
         settings = updated;
         if (playlistChanged) RestartPlaylistTimer();
-        renderer?.Apply(settings);
+        EvaluatePlayback();
         try
         {
             settings.Save();
@@ -389,6 +409,45 @@ public partial class App : Application
             Notify($"Could not save settings: {e.Message}");
         }
         Changed?.Invoke();
+    }
+
+    // The macOS rules: pause while nobody can see the wallpaper or the battery is below the threshold,
+    // and keep the display awake only while a video actually plays.
+    void EvaluatePlayback()
+    {
+        var power = PowerStatus.Read();
+        var coveredNow = monitors.Count > 0 &&
+            Desktop.IsCovered(Forms.Screen.AllScreens.Select(screen => screen.WorkingArea).ToList());
+        coveredSince = coveredNow ? coveredSince ?? DateTime.UtcNow : null;
+        // Like macOS, wait 1.5 seconds before pausing, so dragging windows around does not stutter playback.
+        var covered = coveredSince is { } since && DateTime.UtcNow - since >= TimeSpan.FromSeconds(1.5);
+        var reason =
+            session is { Asleep: true } ? "the PC is asleep" :
+            session is { Locked: true } ? "the screen is locked" :
+            session is { DisplayOff: true } ? "the display is off" :
+            power.Pauses(settings) ? "on battery" :
+            covered ? "windows cover the desktop" : null;
+
+        var effective = settings with
+        {
+            IsPaused = settings.IsPaused || reason != null,
+            MaxVideoHeight = power.MaxVideoHeight(settings),
+        };
+        var stateChanged = reason != AutoPauseReason || effective.MaxVideoHeight != VideoHeightLimit;
+        AutoPauseReason = reason;
+        VideoHeightLimit = effective.MaxVideoHeight;
+        if (effective != applied && renderer != null)
+        {
+            applied = effective;
+            renderer.Apply(effective);
+        }
+        var awake = settings.KeepAwake && HasVideo && monitors.Count > 0 && !effective.IsPaused;
+        if (awake != keepingAwake)
+        {
+            keepingAwake = awake;
+            PowerStatus.KeepDisplayAwake(awake);
+        }
+        if (stateChanged) Changed?.Invoke();
     }
 
     // Errors show in the window when it is open, otherwise as a tray notification.

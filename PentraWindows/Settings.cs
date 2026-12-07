@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Pentra;
 
@@ -15,8 +16,14 @@ public record Settings(
     double Speed = 1,
     string[]? Playlist = null, // null in files saved before the playlist existed
     int PlaylistInterval = 5, // minutes; 0 never changes the wallpaper
-    bool IsShuffle = false)
+    bool IsShuffle = false,
+    int PauseBatteryThreshold = 100, // percent; 0 never pauses, 100 pauses on any battery level
+    bool SmartPowerSaving = false,
+    bool KeepAwake = true)
 {
+    // Set by App from the battery state for the renderer; never saved. 0 means full size.
+    [JsonIgnore] public int MaxVideoHeight { get; init; }
+
     static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pentra", "settings.json");
 

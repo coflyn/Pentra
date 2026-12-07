@@ -53,6 +53,20 @@ public partial class SettingsWindow : Window
         if (!CustomInterval.IsKeyboardFocused) CustomInterval.Text = interval.ToString();
         ShuffleCheck.IsChecked = settings.IsShuffle;
 
+        var threshold = settings.PauseBatteryThreshold;
+        var customBattery = Array.IndexOf(BatteryThresholds, threshold) < 0;
+        BatteryBox.SelectedIndex = customBattery ? BatteryThresholds.Length : Array.IndexOf(BatteryThresholds, threshold);
+        CustomBattery.Visibility = customBattery ? Visibility.Visible : Visibility.Collapsed;
+        if (!CustomBattery.IsKeyboardFocused) CustomBattery.Text = threshold.ToString();
+        PowerSavingCheck.IsChecked = settings.SmartPowerSaving;
+        KeepAwakeCheck.IsChecked = settings.KeepAwake;
+        var status = new List<string>();
+        if (app.HasVideo && !settings.IsPaused && app.AutoPauseReason is { } reason)
+            status.Add($"Paused automatically: {reason}.");
+        if (app.HasVideo && app.VideoHeightLimit > 0) status.Add($"Smart Power Saving: video at {app.VideoHeightLimit}p.");
+        StatusText.Text = string.Join(" ", status);
+        StatusText.Visibility = status.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
         EmptyText.Visibility = path == null ? Visibility.Visible : Visibility.Collapsed;
         FileName.Text = path == null ? "" : Path.GetFileName(path);
 
@@ -107,6 +121,34 @@ public partial class SettingsWindow : Window
         if (int.TryParse(CustomInterval.Text, out var minutes) && minutes >= 1) app.SetPlaylistInterval(minutes);
         else CustomInterval.Text = app.CurrentSettings.PlaylistInterval.ToString();
     }
+
+    // Percent, as on macOS. The last item of BatteryBox is Custom.
+    static readonly int[] BatteryThresholds = [0, 20, 50];
+
+    void Battery_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (refreshing || BatteryBox.SelectedIndex < 0) return;
+        if (BatteryBox.SelectedIndex < BatteryThresholds.Length)
+            app.SetPauseBatteryThreshold(BatteryThresholds[BatteryBox.SelectedIndex]);
+        // Custom starts at 30%, like macOS.
+        else if (Array.IndexOf(BatteryThresholds, app.CurrentSettings.PauseBatteryThreshold) >= 0)
+            app.SetPauseBatteryThreshold(30);
+    }
+
+    void CustomBattery_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) CustomBattery_Commit(sender, e);
+    }
+
+    void CustomBattery_Commit(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse(CustomBattery.Text, out var percent) && percent is >= 1 and <= 100)
+            app.SetPauseBatteryThreshold(percent);
+        else CustomBattery.Text = app.CurrentSettings.PauseBatteryThreshold.ToString();
+    }
+
+    void PowerSaving_Click(object sender, RoutedEventArgs e) => app.SetSmartPowerSaving(PowerSavingCheck.IsChecked == true);
+    void KeepAwake_Click(object sender, RoutedEventArgs e) => app.SetKeepAwake(KeepAwakeCheck.IsChecked == true);
 
     void Window_DragOver(object sender, DragEventArgs e)
     {

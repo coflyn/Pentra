@@ -61,6 +61,33 @@ static class Desktop
         return workerW;
     }
 
+    // True when maximized or full-screen windows hide the wallpaper on every monitor (work areas in screen pixels).
+    // All monitors show the same video, so it only pauses when none of them shows it.
+    public static bool IsCovered(IReadOnlyList<System.Drawing.Rectangle> workAreas)
+    {
+        var covered = new bool[workAreas.Count];
+        var className = new char[64];
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+            // Cloaked: on another virtual desktop, or a suspended Store app.
+            if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            // Click-through overlays (game and GPU overlays) and tool windows do not hide the desktop.
+            if ((GetWindowLong(hwnd, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)) != 0) return true;
+            var name = new string(className, 0, GetClassName(hwnd, className, className.Length));
+            if (name is "Progman" or "WorkerW") return true;
+            GetWindowRect(hwnd, out var rect);
+            for (var i = 0; i < workAreas.Count; i++)
+            {
+                var area = workAreas[i];
+                if (rect.Left <= area.Left && rect.Top <= area.Top && rect.Right >= area.Right && rect.Bottom >= area.Bottom)
+                    covered[i] = true;
+            }
+            return !covered.All(c => c);
+        }, IntPtr.Zero);
+        return workAreas.Count > 0 && covered.All(c => c);
+    }
+
     // Re-applies the user's own wallpaper so the last video frame does not stay on the desktop after quitting.
     public static void Restore()
     {
@@ -74,6 +101,28 @@ static class Desktop
     const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
     const uint SPI_GETDESKWALLPAPER = 0x0073, SPI_SETDESKWALLPAPER = 0x0014;
     const int MAX_PATH = 260;
+    const int GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, DWMWA_CLOAKED = 14;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, char[] name, int length);
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 

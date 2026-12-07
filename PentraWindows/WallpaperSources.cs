@@ -53,6 +53,7 @@ sealed class VideoSource : WallpaperSource
     ID2D1Bitmap1? bitmap;
     bool paused;
     bool hasFrame;
+    int maxHeight;
 
     public VideoSource(string path, ID3D11Device device, ID2D1DeviceContext context,
         IMFDXGIDeviceManager dxgiManager, Action<string> onError)
@@ -79,6 +80,7 @@ sealed class VideoSource : WallpaperSource
     public override void Apply(Settings settings)
     {
         paused = settings.IsPaused;
+        maxHeight = settings.MaxVideoHeight;
         engine.Muted = settings.IsMuted;
         engine.Volume = settings.Volume;
         engine.DefaultPlaybackRate = settings.Speed;
@@ -91,11 +93,16 @@ sealed class VideoSource : WallpaperSource
     {
         // Media Foundation fails GetNativeVideoSize until the file's metadata has loaded.
         if (engine.ReadyState == MediaEngineReady.HaveNothing || !engine.HasVideo()) return false;
-        var size = engine.NativeVideoSize;
-        if (size.Width <= 0 || size.Height <= 0) return false;
-        if (texture == null || texture.Description.Width != size.Width || texture.Description.Height != size.Height)
-            CreateTarget(size);
-        if (!engine.OnVideoStreamTick(out _)) return false;
+        var native = engine.NativeVideoSize;
+        if (native.Width <= 0 || native.Height <= 0) return false;
+        // Smart Power Saving: Media Foundation scales each frame into a smaller texture, like macOS's
+        // preferredMaximumResolution (a 16:9 box of maxHeight lines).
+        var scale = maxHeight <= 0 ? 1 : Math.Min(1, Math.Min(maxHeight * 16 / 9.0 / native.Width, (double)maxHeight / native.Height));
+        var size = new SizeI(Math.Max(1, (int)Math.Round(native.Width * scale)), Math.Max(1, (int)Math.Round(native.Height * scale)));
+        var retarget = texture == null || texture.Description.Width != size.Width || texture.Description.Height != size.Height;
+        if (retarget) CreateTarget(size);
+        // A new texture starts blank: fill it from the current frame even when paused.
+        if (!engine.OnVideoStreamTick(out _) && !(retarget && hasFrame)) return false;
         var rect = new RectI(0, 0, size.Width, size.Height);
         engine.TransferVideoFrame(texture!, in rect);
         hasFrame = true;

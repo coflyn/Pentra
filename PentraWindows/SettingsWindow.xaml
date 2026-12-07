@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pentra" Icon="pentra.ico"
         Width="460" SizeToContent="Height" ResizeMode="CanMinimize"
+        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
         WindowStartupLocation="CenterScreen"
         AllowDrop="True" PreviewDragOver="Window_DragOver" PreviewDrop="Window_Drop">
     <Window.Resources>
@@ -13,6 +14,7 @@
         </Style>
     </Window.Resources>
 
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="20">
         <DockPanel Margin="0,0,0,16">
             <Image Source="pentra.ico" Width="48" Height="48" Margin="0,0,12,0" />
@@ -114,9 +116,30 @@
             </ComboBox>
         </Grid>
 
-        <CheckBox x:Name="StartupCheck" Content="Start with _Windows" Margin="0,12,0,0" Click="Startup_Click" />
+        <!-- Temporary behavior controls; the macOS-style Behavior card replaces them. -->
+        <DockPanel Margin="0,12,0,0">
+            <Label Content="Pause on ba_ttery" Target="{Binding ElementName=BatteryBox}" Padding="0,0,12,0"
+                   VerticalAlignment="Center" />
+            <TextBox x:Name="CustomBattery" DockPanel.Dock="Right" Width="56" Margin="8,0,0,0"
+                     VerticalContentAlignment="Center" AutomationProperties.Name="Custom battery level in percent"
+                     LostFocus="CustomBattery_Commit" KeyDown="CustomBattery_KeyDown" />
+            <ComboBox x:Name="BatteryBox" SelectionChanged="Battery_Changed">
+                <ComboBoxItem Content="Never" />
+                <ComboBoxItem Content="Below 20%" />
+                <ComboBoxItem Content="Below 50%" />
+                <ComboBoxItem Content="Custom (below %)" />
+            </ComboBox>
+        </DockPanel>
+        <CheckBox x:Name="PowerSavingCheck" Content="Smart p_ower saving (lower video resolution on battery)"
+                  Margin="0,12,0,0" Click="PowerSaving_Click" />
+        <CheckBox x:Name="KeepAwakeCheck" Content="_Keep display awake while a video plays" Margin="0,8,0,0"
+                  Click="KeepAwake_Click" />
+        <CheckBox x:Name="StartupCheck" Content="Start with _Windows" Margin="0,8,0,0" Click="Startup_Click" />
 
+        <TextBlock x:Name="StatusText" Margin="0,12,0,0" Foreground="{x:Static SystemColors.GrayTextBrush}"
+                   TextWrapping="Wrap" Visibility="Collapsed" />
         <TextBlock x:Name="ErrorText" Margin="0,12,0,0" Foreground="#B00020" TextWrapping="Wrap"
                    Visibility="Collapsed" />
     </StackPanel>
+    </ScrollViewer>
 </Window>
