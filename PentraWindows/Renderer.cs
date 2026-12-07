@@ -82,6 +82,13 @@ sealed class Renderer : IDisposable
         layers.Add(new Layer(source, context!, clock.Elapsed.TotalSeconds));
     });
 
+    // Drops every wallpaper, so the next Show fades in from black instead of from an old wallpaper.
+    public void Clear() => Post(() =>
+    {
+        while (layers.Count > 0) RemoveLayer(0);
+        redraw = true;
+    });
+
     public void Apply(Settings settings) => Post(() =>
     {
         options = settings;

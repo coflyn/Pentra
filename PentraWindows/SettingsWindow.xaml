@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pentra" Icon="pentra.ico"
         Width="460" SizeToContent="Height" ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        AllowDrop="True" PreviewDragOver="Window_DragOver" PreviewDrop="Window_Drop">
     <Window.Resources>
         <Style TargetType="Button">
             <Setter Property="Padding" Value="14,6" />
@@ -21,21 +22,57 @@
             </StackPanel>
         </DockPanel>
 
-        <Border Height="235" Background="#202020" ClipToBounds="True">
+        <Border Height="150" Background="#202020" ClipToBounds="True">
             <Grid>
                 <Image x:Name="Preview" Stretch="UniformToFill" />
-                <TextBlock x:Name="EmptyText" Text="No wallpaper yet. Choose a video or image below."
+                <TextBlock x:Name="EmptyText" Text="No wallpaper yet. Add videos or images below, or drop them on this window."
                            Foreground="White" TextWrapping="Wrap" TextAlignment="Center"
                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" />
             </Grid>
         </Border>
         <TextBlock x:Name="FileName" Margin="0,8,0,12" TextTrimming="CharacterEllipsis" />
 
+        <!-- Temporary playlist controls; the macOS-style thumbnail row replaces them. -->
+        <Label Content="Pla_ylist" Target="{Binding ElementName=PlaylistBox}" Padding="0,0,0,4" />
+        <ListBox x:Name="PlaylistBox" Height="110" Margin="0,0,0,8" HorizontalContentAlignment="Stretch"
+                 SelectionChanged="Playlist_SelectionChanged">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Remove" Padding="8,0" Margin="8,0,0,0" MinHeight="24"
+                                Tag="{Binding File}" Click="Remove_Click"
+                                AutomationProperties.Name="{Binding RemoveLabel}" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
         <WrapPanel>
-            <Button Content="_Choose Wallpaper…" Click="Choose_Click" />
+            <Button Content="_Add Wallpapers…" Click="Add_Click" />
+            <Button x:Name="NextButton" Content="_Next Wallpaper" Click="Next_Click" />
             <Button x:Name="PauseButton" Click="Pause_Click" />
             <Button x:Name="MuteButton" Click="Mute_Click" />
         </WrapPanel>
+
+        <DockPanel x:Name="IntervalRow" Margin="0,4,0,8">
+            <Label Content="Change wallpaper _every" Target="{Binding ElementName=IntervalBox}" Padding="0,0,12,0"
+                   VerticalAlignment="Center" />
+            <TextBox x:Name="CustomInterval" DockPanel.Dock="Right" Width="56" Margin="8,0,0,0"
+                     VerticalContentAlignment="Center" AutomationProperties.Name="Custom interval in minutes"
+                     LostFocus="CustomInterval_Commit" KeyDown="CustomInterval_KeyDown" />
+            <ComboBox x:Name="IntervalBox" SelectionChanged="Interval_Changed">
+                <ComboBoxItem Content="Never" />
+                <ComboBoxItem Content="1 min" />
+                <ComboBoxItem Content="5 min" />
+                <ComboBoxItem Content="10 min" />
+                <ComboBoxItem Content="15 min" />
+                <ComboBoxItem Content="30 min" />
+                <ComboBoxItem Content="1 hour" />
+                <ComboBoxItem Content="Custom (minutes)" />
+            </ComboBox>
+        </DockPanel>
+        <CheckBox x:Name="ShuffleCheck" Content="S_huffle playlist" Margin="0,0,0,8" Click="Shuffle_Click" />
 
         <DockPanel Margin="0,4,0,0">
             <Label Content="_Volume" Target="{Binding ElementName=VolumeSlider}" Padding="0,0,12,0"

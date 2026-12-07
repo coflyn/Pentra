@@ -11,6 +11,8 @@ public partial class SettingsWindow : Window
 {
     readonly App app;
     string? previewPath;
+    IReadOnlyList<string>? shownPlaylist;
+    List<PlaylistEntry> entries = [];
     // True until the first Refresh: sliders fire ValueChanged while InitializeComponent builds them.
     bool refreshing = true;
 
@@ -34,6 +36,23 @@ public partial class SettingsWindow : Window
             previewPath = path;
             Preview.Source = path != null && File.Exists(path) ? Thumbnail(path) : null;
         }
+        var playlist = app.Playlist;
+        if (!ReferenceEquals(playlist, shownPlaylist))
+        {
+            shownPlaylist = playlist;
+            entries = playlist.Select(file => new PlaylistEntry(file)).ToList();
+            PlaylistBox.ItemsSource = entries;
+        }
+        PlaylistBox.SelectedIndex = entries.FindIndex(entry => entry.File == path);
+        NextButton.IsEnabled = app.CanAdvance;
+        IntervalRow.Visibility = ShuffleCheck.Visibility = playlist.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var interval = settings.PlaylistInterval;
+        var isCustom = Array.IndexOf(Intervals, interval) < 0;
+        IntervalBox.SelectedIndex = isCustom ? Intervals.Length : Array.IndexOf(Intervals, interval);
+        CustomInterval.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+        if (!CustomInterval.IsKeyboardFocused) CustomInterval.Text = interval.ToString();
+        ShuffleCheck.IsChecked = settings.IsShuffle;
+
         EmptyText.Visibility = path == null ? Visibility.Visible : Visibility.Collapsed;
         FileName.Text = path == null ? "" : Path.GetFileName(path);
 
@@ -53,7 +72,60 @@ public partial class SettingsWindow : Window
         refreshing = false;
     }
 
-    void Choose_Click(object sender, RoutedEventArgs e) => app.ChooseWallpaper();
+    void Add_Click(object sender, RoutedEventArgs e) => app.ChooseWallpapers();
+    void Next_Click(object sender, RoutedEventArgs e) => app.NextWallpaper();
+    void Shuffle_Click(object sender, RoutedEventArgs e) => app.SetShuffle(ShuffleCheck.IsChecked == true);
+
+    void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string file }) app.RemoveWallpaper(file);
+    }
+
+    void Playlist_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!refreshing && PlaylistBox.SelectedItem is PlaylistEntry entry) app.SelectWallpaper(entry.File);
+    }
+
+    // Minutes, as on macOS. The last item of IntervalBox is Custom.
+    static readonly int[] Intervals = [0, 1, 5, 10, 15, 30, 60];
+
+    void Interval_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (refreshing || IntervalBox.SelectedIndex < 0) return;
+        if (IntervalBox.SelectedIndex < Intervals.Length) app.SetPlaylistInterval(Intervals[IntervalBox.SelectedIndex]);
+        // Custom starts at 2 minutes, like macOS, so the field shows a value that is not in the list.
+        else if (Array.IndexOf(Intervals, app.CurrentSettings.PlaylistInterval) >= 0) app.SetPlaylistInterval(2);
+    }
+
+    void CustomInterval_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) CustomInterval_Commit(sender, e);
+    }
+
+    void CustomInterval_Commit(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse(CustomInterval.Text, out var minutes) && minutes >= 1) app.SetPlaylistInterval(minutes);
+        else CustomInterval.Text = app.CurrentSettings.PlaylistInterval.ToString();
+    }
+
+    void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) app.AddWallpapers(files);
+        e.Handled = true;
+    }
+
+    // One playlist row. Missing files stay in the list, like macOS, but Next skips them.
+    internal sealed record PlaylistEntry(string File)
+    {
+        public string Name { get; } = Path.GetFileName(File) + (System.IO.File.Exists(File) ? "" : " (file not found)");
+        public string RemoveLabel => $"Remove {Path.GetFileName(File)}";
+    }
     void Pause_Click(object sender, RoutedEventArgs e) => app.TogglePause();
     void Mute_Click(object sender, RoutedEventArgs e) => app.ToggleMute();
     void Startup_Click(object sender, RoutedEventArgs e) => app.SetStartsWithWindows(StartupCheck.IsChecked == true);

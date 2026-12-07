@@ -12,6 +12,7 @@ public partial class App : Application
     Renderer? renderer;
     readonly List<WallpaperForm> monitors = [];
     readonly DispatcherTimer displayChange = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    readonly DispatcherTimer playlistTimer = new();
     bool exiting;
     SettingsWindow? settingsWindow;
     Forms.NotifyIcon? tray;
@@ -43,6 +44,10 @@ public partial class App : Application
     public event Action? Changed;
     public Settings CurrentSettings => settings;
     public bool HasVideo => settings.WallpaperPath is { } path && Settings.IsVideo(path);
+    public IReadOnlyList<string> Playlist => settings.Playlist ?? [];
+    // Like macOS: Next and the timer skip playlist files that were moved or deleted.
+    List<string> Playable() => Playlist.Where(File.Exists).ToList();
+    public bool CanAdvance => Playable().Count > 1;
     public string? LastError { get; private set; }
 
     public bool StartsWithWindows
@@ -118,9 +123,13 @@ public partial class App : Application
             OpenMonitors();
         };
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        playlistTimer.Tick += (_, _) => NextWallpaper();
+        RestartPlaylistTimer();
 
         var atLogin = e.Args.Contains("--background");
-        if (settings.WallpaperPath is { } path)
+        var playable = Playable();
+        var start = playable.Contains(settings.WallpaperPath ?? "") ? settings.WallpaperPath : playable.FirstOrDefault();
+        if (start is { } path)
         {
             if (atLogin) ShowWallpaperWhenDesktopReady(path);
             else ShowWallpaper(path);
@@ -180,21 +189,95 @@ public partial class App : Application
         var name = settings.WallpaperPath is { } path ? Path.GetFileNameWithoutExtension(path) : "No Wallpaper";
         menu.Items.Add(new Forms.ToolStripMenuItem($"Now Playing: {name}") { Enabled = false });
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Open Pentra", null, (_, _) => ShowSettings());
-        menu.Items.Add("Choose Wallpaper…", null, (_, _) => ChooseWallpaper());
         menu.Items.Add(new Forms.ToolStripMenuItem(settings.IsPaused ? "Resume Playback" : "Pause Playback", null,
             (_, _) => TogglePause()) { Enabled = HasVideo });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Next Wallpaper", null, (_, _) => NextWallpaper())
+            { Enabled = CanAdvance });
         menu.Items.Add(new Forms.ToolStripMenuItem(settings.IsMuted ? "Unmute Audio" : "Mute Audio", null,
             (_, _) => ToggleMute()) { Enabled = HasVideo });
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Open Pentra", null, (_, _) => ShowSettings());
+        menu.Items.Add("Add Wallpapers…", null, (_, _) => ChooseWallpapers());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
     }
 
-    public void ChooseWallpaper()
+    public void ChooseWallpapers()
     {
-        var dialog = new OpenFileDialog { Title = "Choose Wallpaper", Filter = Settings.FileFilter };
-        if (dialog.ShowDialog(settingsWindow) == true) ShowWallpaper(dialog.FileName);
+        var dialog = new OpenFileDialog { Title = "Add Wallpapers", Filter = Settings.FileFilter, Multiselect = true };
+        if (dialog.ShowDialog(settingsWindow) == true) AddWallpapers(dialog.FileNames);
     }
+
+    // Adds files to the end of the playlist. Like macOS, the wallpaper only changes if none is showing.
+    public void AddWallpapers(IEnumerable<string> paths)
+    {
+        var candidates = paths.ToList();
+        var added = candidates.Where(Settings.IsSupported).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(path => !Playlist.Contains(path, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (added.Count == 0)
+        {
+            if (!candidates.Any(Settings.IsSupported)) Notify("Pentra plays videos, GIFs and images only.");
+            return;
+        }
+        Update(settings with { Playlist = [.. Playlist, .. added] });
+        if (!Playable().Contains(settings.WallpaperPath ?? "")) ShowWallpaper(added[0]);
+    }
+
+    public void SelectWallpaper(string path)
+    {
+        if (path != settings.WallpaperPath) ShowWallpaper(path);
+    }
+
+    // Removing the wallpaper on screen shows the item that takes its place, or the user's own wallpaper
+    // when the playlist is empty.
+    public void RemoveWallpaper(string path)
+    {
+        var index = Playable().IndexOf(path);
+        Update(settings with { Playlist = Playlist.Where(p => p != path).ToArray() });
+        if (path != settings.WallpaperPath) return;
+        var rest = Playable();
+        if (rest.Count > 0)
+        {
+            ShowWallpaper(rest[Math.Clamp(index, 0, rest.Count - 1)]);
+            return;
+        }
+        renderer?.Clear();
+        if (monitors.Count > 0)
+        {
+            CloseMonitors();
+            Desktop.Restore();
+        }
+        Update(settings with { WallpaperPath = null });
+    }
+
+    public void NextWallpaper()
+    {
+        var paths = Playable();
+        if (paths.Count < 2) return;
+        ShowWallpaper(paths[NextIndex(paths.IndexOf(settings.WallpaperPath ?? ""), paths.Count, settings.IsShuffle)]);
+    }
+
+    // Shuffle never repeats the current wallpaper, like macOS. current is -1 when nothing in the list is showing.
+    internal static int NextIndex(int current, int count, bool shuffle)
+    {
+        if (!shuffle) return (current + 1) % count;
+        var next = Random.Shared.Next(count);
+        return next == current ? (current + 1) % count : next;
+    }
+
+    void RestartPlaylistTimer()
+    {
+        playlistTimer.Stop();
+        if (settings.PlaylistInterval <= 0 || !CanAdvance) return;
+        playlistTimer.Interval = TimeSpan.FromMinutes(settings.PlaylistInterval);
+        playlistTimer.Start();
+    }
+
+    // One week at most: DispatcherTimer rejects intervals over about 24 days.
+    public void SetPlaylistInterval(int minutes) =>
+        Update(settings with { PlaylistInterval = Math.Clamp(minutes, 0, 7 * 24 * 60) });
+
+    public void SetShuffle(bool shuffle) => Update(settings with { IsShuffle = shuffle });
 
     public void TogglePause() => Update(settings with { IsPaused = !settings.IsPaused });
     public void ToggleMute() => Update(settings with { IsMuted = !settings.IsMuted });
@@ -293,7 +376,9 @@ public partial class App : Application
 
     void Update(Settings updated)
     {
+        var playlistChanged = updated.Playlist != settings.Playlist || updated.PlaylistInterval != settings.PlaylistInterval;
         settings = updated;
+        if (playlistChanged) RestartPlaylistTimer();
         renderer?.Apply(settings);
         try
         {
