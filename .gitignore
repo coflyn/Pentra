@@ -63,3 +63,8 @@ PentraTests/
 PentraUITests/
 .agents/
 AGENTS.md
+# .NET (Windows)
+bin/
+obj/
+PentraWindows/publish/
+PentraWindows/Output/
