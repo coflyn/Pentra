@@ -1,12 +1,13 @@
 # Pentra Live Wallpaper
 
-![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Android-black.svg?style=flat)
+![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Android%20%7C%20Windows-black.svg?style=flat)
 ![Swift](https://img.shields.io/badge/macOS-Swift%205.9%20%2F%20SwiftUI-orange.svg?style=flat&logo=apple)
 ![Kotlin](https://img.shields.io/badge/Android-Kotlin%202.0%20%2F%20Compose-green.svg?style=flat&logo=android)
+![C#](https://img.shields.io/badge/Windows-C%23%20%2F%20.NET%2010%20%2F%20WPF-purple.svg?style=flat&logo=dotnet)
 ![Version](https://img.shields.io/badge/Version-1.3.0-blue.svg?style=flat)
 ![License](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat)
 
-Pentra is an open source live wallpaper manager for macOS and Android. It runs video loops, animated GIFs, and image playlists as your desktop or home screen background while keeping CPU and battery consumption low.
+Pentra is an open source live wallpaper manager for macOS, Android, and Windows. It runs video loops, animated GIFs, and image playlists as your desktop or home screen background while keeping CPU and battery consumption low.
 
 ---
 
@@ -42,6 +43,20 @@ Pentra is an open source live wallpaper manager for macOS and Android. It runs v
 
 ---
 
+## Windows Features
+
+- Plays the wallpaper behind the desktop icons on the primary monitor.
+- Media support: MP4, MOV, M4V, 3GP, WMV, animated GIF, JPG, PNG, BMP, WebP, and HEIC. WebP and HEIC need the matching Windows codecs.
+- Media Foundation video playback decoded on the GPU. On Windows 10 with a GTX 1050, Pentra used about 85MB with an image and about 150MB with a 1080p video.
+- Images are decoded at screen size and cropped to fill the screen, like videos.
+- Settings window with a preview, playback controls, and a volume slider.
+- Tray menu for choosing a wallpaper, pausing playback, and muting audio.
+- Start with Windows option that brings the wallpaper back after login.
+- Restores your original Windows wallpaper on quit.
+- Per-user installer that needs no administrator rights.
+
+---
+
 ## Project Structure
 
 ```text
@@ -66,6 +81,13 @@ Pentra/
 │   │   └── res/                           # Android drawables, icons, and mipmaps
 │   ├── build.gradle.kts                   # Gradle configuration and signing
 │   └── gradle.properties                  # JVM and build options
+├── PentraWindows/                         # Windows application source
+│   ├── App.xaml.cs                        # Tray icon, settings, startup and single-instance handling
+│   ├── Desktop.cs                         # Places the wallpaper window behind the desktop icons
+│   ├── WallpaperForm.cs                   # Wallpaper surface: Media Foundation video and images
+│   ├── SettingsWindow.xaml                # WPF settings window
+│   ├── Settings.cs                        # Settings stored in %APPDATA%\Pentra\settings.json
+│   └── installer.iss                      # Inno Setup installer script
 ├── Pentra.dmg                             # Prebuilt macOS disk image (installer)
 ├── Pentra.apk                             # Prebuilt Android release APK
 ├── README.md                              # Project documentation
@@ -106,12 +128,26 @@ cd PentraAndroid
 The output APK is written to:
 `PentraAndroid/app/build/outputs/apk/release/app-release.apk`
 
+### Windows
+Build the app with the .NET 10 SDK. This step also works on macOS and Linux:
+```bash
+cd PentraWindows
+dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+```
+
+To build the installer, open `PentraWindows/installer.iss` in Inno Setup 6 on Windows and press Compile. The installer is written to `PentraWindows/Output/`.
+
+> [!IMPORTANT]
+> **Windows SmartScreen Warning:**
+> Pentra is not code-signed, so SmartScreen may block the installer. Click **More info**, then **Run anyway**.
+
 ---
 
 ## Requirements
 
 - **macOS:** macOS 13.0 (Ventura) or later, Xcode 15+ (for local builds).
 - **Android:** Android 8.0 (API 26) or later, JDK 17+ (for local builds).
+- **Windows:** Windows 10 (64-bit). Windows 11 has not been tested yet. .NET 10 SDK and Inno Setup 6 (for local builds).
 
 ---
 
